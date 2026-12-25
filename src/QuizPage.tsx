@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import './QuizPage.css'
+import { AutoReview } from './AutoReview'
 import { newId } from './data/model'
 import { meaningSummary } from './data/dictionary'
 import type { VocabEntry } from './data/model'
@@ -100,13 +101,22 @@ export function QuizPage({ entries, onPlay, onActivity, progress, onComplete, ca
         {correct !== null && <div className={`quiz-feedback ${correct ? 'right' : 'wrong'}`} role="status"><strong>{correct ? '答对了！' : `正确答案：${current.term} · ${meaningSummary(current)}`}</strong>{current.usageNotes?.length ? <span>这条词还有特别用法，请在词库详情查看。</span> : null}<button type="button" disabled={!canEdit} onClick={advance}>{index === questions.length - 1 ? '查看结果' : '下一题'}</button></div>}</div>}
     </section>
 
-    <Flashcards key={deck + available.map(entry => entry.term).join("|")} available={available} onPlay={onPlay} onActivity={onActivity} /></div>
+    <Flashcards available={available} deck={deck} decks={(Object.keys(deckLabels) as Deck[]).map(value => ({ value, label: deckLabels[value], count: entries.filter(entry => inDeck(entry, value, progress.missed)).length }))} onDeckChange={selectDeck} onPlay={onPlay} onActivity={onActivity} /></div>
   </main>
 }
 
-function Flashcards({ available, onPlay, onActivity }: { available: Entry[]; onPlay: (entry: Entry, accent: Accent) => void; onActivity: (term?: string) => void }) {
+function Flashcards({ available, deck, decks, onDeckChange, onPlay, onActivity }: { available: Entry[]; deck: Deck; decks: { value: Deck; label: string; count: number }[]; onDeckChange: (deck: Deck) => void; onPlay: (entry: Entry, accent: Accent) => void; onActivity: (term?: string) => void }) {
+  const [mode, setMode] = useState<'manual' | 'auto'>('manual')
+  const key = deck + available.map(entry => entry.term).join('|')
+  return <section className="flash-panel" aria-labelledby="flash-title"><div className="practice-panel-head"><div><span className="section-overline">FLASHCARDS</span><h2 id="flash-title">闪卡复习</h2></div><span>{available.length} 张</span></div>
+    <div className="flash-mode-tabs" role="group" aria-label="闪卡模式"><button type="button" aria-pressed={mode === 'manual'} className={mode === 'manual' ? 'selected' : ''} onClick={() => setMode('manual')}>手动闪卡</button><button type="button" aria-pressed={mode === 'auto'} className={mode === 'auto' ? 'selected' : ''} onClick={() => setMode('auto')}>自动复习</button></div>
+    {mode === 'manual' ? <ManualFlashcards key={key} available={available} onPlay={onPlay} onActivity={onActivity} /> : <AutoReview key={key} available={available} deck={deck} decks={decks} onDeckChange={value => onDeckChange(value as Deck)} onActivity={onActivity} />}
+  </section>
+}
+
+function ManualFlashcards({ available, onPlay, onActivity }: { available: Entry[]; onPlay: (entry: Entry, accent: Accent) => void; onActivity: (term?: string) => void }) {
   const [faceUp, setFaceUp] = useState(false)
   const [cardIndex, setCardIndex] = useState(0)
   const card = available[cardIndex % Math.max(available.length, 1)]
-  return <section className="flash-panel" aria-labelledby="flash-title"><div className="practice-panel-head"><div><span className="section-overline">FLASHCARDS</span><h2 id="flash-title">闪卡复习</h2></div><span>{available.length} 张</span></div>{card ? <><button type="button" className={`flash-card ${faceUp ? 'flipped' : ''}`} onClick={() => { setFaceUp(!faceUp); onActivity(card.term) }} aria-label={faceUp ? '显示英文卡面' : '翻开卡片查看释义'}><span>{faceUp ? '简体中文释义' : '英文词汇'}</span><strong>{faceUp ? meaningSummary(card) : card.term}</strong><small>{faceUp ? card.term : '点击翻面'}</small></button><div className="flash-controls"><button type="button" onClick={() => { setCardIndex((cardIndex - 1 + available.length) % available.length); setFaceUp(false); onActivity() }}>上一张</button><span>{cardIndex % available.length + 1} / {available.length}</span><button type="button" onClick={() => { setCardIndex((cardIndex + 1) % available.length); setFaceUp(false); onActivity() }}>下一张</button></div><div className="flash-audio"><button type="button" onClick={() => { onPlay(card, 'uk'); onActivity(card.term) }}>🔊 英式</button><button type="button" onClick={() => { onPlay(card, 'us'); onActivity(card.term) }}>🔊 美式</button></div></> : <div className="flash-empty">这组还没有卡片。选择其他词组，或先完成一轮测验。</div>}<p className="flash-note">上方选择的词组也会用作闪卡组。待复习收集答错的词；答对后会移出。</p></section>
+  return <>{card ? <><button type="button" className={`flash-card ${faceUp ? 'flipped' : ''}`} onClick={() => { setFaceUp(!faceUp); onActivity(card.term) }} aria-label={faceUp ? '显示英文卡面' : '翻开卡片查看释义'}><span>{faceUp ? '简体中文释义' : '英文词汇'}</span><strong>{faceUp ? meaningSummary(card) : card.term}</strong><small>{faceUp ? card.term : '点击翻面'}</small></button><div className="flash-controls"><button type="button" onClick={() => { setCardIndex((cardIndex - 1 + available.length) % available.length); setFaceUp(false); onActivity() }}>上一张</button><span>{cardIndex % available.length + 1} / {available.length}</span><button type="button" onClick={() => { setCardIndex((cardIndex + 1) % available.length); setFaceUp(false); onActivity() }}>下一张</button></div><div className="flash-audio"><button type="button" onClick={() => { onPlay(card, 'uk'); onActivity(card.term) }}>🔊 英式</button><button type="button" onClick={() => { onPlay(card, 'us'); onActivity(card.term) }}>🔊 美式</button></div></> : <div className="flash-empty">这组还没有卡片。选择其他词组，或先完成一轮测验。</div>}<p className="flash-note">上方选择的词组也会用作闪卡组。待复习收集答错的词；答对后会移出。</p></>
 }
