@@ -29,6 +29,7 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 const start = () => click('▶ 开始自动复习')
 async function endSpeech() { await act(async () => { spoken.at(-1)?.onend?.() }) }
 async function tick(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+async function finishEnglishRepeats() { await endSpeech(); await tick(800); await endSpeech(); await tick(800); await endSpeech() }
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -40,10 +41,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Auto Review', () => {
-  it('reads the Chinese sense, waits five full seconds after it ends, reads US English, and advances after the gap', async () => {
+  it('reads the Chinese sense once, waits five full seconds, reads slow US English three times and advances after the gap', async () => {
     fixture(); start()
     expect(spoken.map(s => [s.text, s.lang])).toEqual([['一月', 'zh-CN']])
     expect(spoken[0].voice?.lang).toBe('zh-CN')
+    expect(spoken[0].rate).toBe(0.95)
     await tick(3000)
     expect(spoken).toHaveLength(1)
     expect(screen.queryByText('january')).toBeNull()
@@ -53,15 +55,26 @@ describe('Auto Review', () => {
     await tick(1)
     expect(spoken.map(s => [s.text, s.lang])).toEqual([['一月', 'zh-CN'], ['january', 'en-US']])
     expect(spoken[1].voice?.lang).toBe('en-US')
+    expect(spoken[1].rate).toBe(0.7)
+    expect(screen.getByText('🔊 美式朗读 1 / 3')).toBeTruthy()
     expect(screen.getByText('january')).toBeTruthy()
     await endSpeech()
-    await tick(1999); expect(spoken).toHaveLength(2)
+    await tick(799); expect(spoken).toHaveLength(2)
+    await tick(1); expect(spoken.at(-1)?.text).toBe('january')
+    expect(screen.getByText('🔊 美式朗读 2 / 3')).toBeTruthy()
+    await endSpeech(); await tick(799); expect(spoken).toHaveLength(3)
+    await tick(1); expect(spoken.at(-1)?.text).toBe('january')
+    expect(screen.getByText('🔊 美式朗读 3 / 3')).toBeTruthy()
+    expect(spoken.slice(1).map(s=>[s.text,s.lang,s.rate])).toEqual(Array.from({length:3},()=>['january','en-US',0.7]))
+    await endSpeech()
+    await tick(1999); expect(spoken).toHaveLength(4)
     await tick(1)
     expect(spoken.at(-1)?.text).toBe('二月')
     await endSpeech(); await tick(5000); expect(spoken.at(-1)?.text).toBe('february')
-    await endSpeech(); await tick(2000)
+    await finishEnglishRepeats(); await tick(2000)
     expect(screen.getByText('本轮完成')).toBeTruthy()
-    expect(spoken).toHaveLength(4)
+    expect(spoken).toHaveLength(8)
+    expect(spoken.slice(5).map(s=>[s.text,s.lang,s.rate])).toEqual(Array.from({length:3},()=>['february','en-US',0.7]))
   })
   it('pauses the recall countdown, resumes remaining time, and cancels on stop', async () => {
     fixture(); start(); await endSpeech(); await tick(2000)
@@ -72,6 +85,18 @@ describe('Auto Review', () => {
     click('停止'); expect(screen.getByText('自动朗读设置')).toBeTruthy()
     await tick(60000); expect(spoken).toHaveLength(2)
     expect(cancel).toHaveBeenCalled()
+  })
+  it('pauses between English repetitions and resumes the remaining gap without restarting the whole card', async () => {
+    fixture(); start(); await endSpeech(); await tick(5000)
+    await endSpeech(); await tick(300); click('暂停')
+    await tick(5000); expect(spoken).toHaveLength(2)
+    click('继续'); await tick(499); expect(spoken).toHaveLength(2)
+    await tick(1); expect(spoken.at(-1)?.text).toBe('january')
+    expect(screen.getByText('🔊 美式朗读 2 / 3')).toBeTruthy()
+    click('暂停'); expect(spoken.at(-1)?.onend).toBeNull()
+    click('继续'); expect(screen.getByText('🔊 美式朗读 2 / 3')).toBeTruthy()
+    await endSpeech(); await tick(800); expect(screen.getByText('🔊 美式朗读 3 / 3')).toBeTruthy()
+    await endSpeech(); await tick(2000); expect(spoken.at(-1)?.text).toBe('二月')
   })
   it('replays, skips without overlapping utterances, and aborts when unmounted', async () => {
     const view = fixture(); start()
@@ -89,9 +114,9 @@ describe('Auto Review', () => {
     fixture(); click('3'); click('循环播放')
     fireEvent.change(screen.getByLabelText('卡片间隔'), { target: { value: 0 } })
     start()
-    await endSpeech(); await tick(3000); await endSpeech(); await tick(0)
+    await endSpeech(); await tick(3000); await finishEnglishRepeats(); await tick(0)
     expect(spoken.at(-1)?.text).toBe('二月')
-    await endSpeech(); await tick(3000); await endSpeech(); await tick(0)
+    await endSpeech(); await tick(3000); await finishEnglishRepeats(); await tick(0)
     expect(spoken.at(-1)?.text).toBe('一月')
     expect(screen.queryByText('本轮完成')).toBeNull()
   })
