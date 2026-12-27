@@ -38,3 +38,10 @@
 .auto-notice{font-size:13px;line-height:1.6;color:#835240;background:#fcf0e9;border-radius:9px;padding:10px}
 .auto-complete .auto-card{min-height:0;gap:12px;padding:25px}.auto-complete h3{font-size:25px;color:var(--green);margin:10px 0 0}.auto-complete p{color:var(--muted);margin:0}.auto-secondary{width:100%;border:1px solid var(--auto-line);border-radius:8px;background:white;color:var(--green);font-weight:700;min-height:42px}
 @media(max-width:360px){.auto-setup{padding:10px}.auto-times{gap:3px}.auto-transport button b{width:32px}}
+
+.auto-speed output{color:var(--green);background:var(--soft);font-size:15px;font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:8px;min-width:57px;text-align:center}
+.auto-speed input[type=range]{display:block;box-sizing:border-box;width:100%;height:44px;margin:4px 0 0;padding:0;accent-color:var(--green);cursor:pointer;touch-action:pan-y}
+.auto-speed input[type=range]:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:8px}
+.auto-speed-scale{display:flex;justify-content:space-between;gap:4px;color:var(--muted);font-size:12px;line-height:1.4}
+.auto-speed-active{border:1px solid var(--auto-line);background:#fff;padding:12px 14px;border-radius:12px;margin-top:12px}
+.auto-speed-hint{margin:8px 0 0;color:var(--muted);font-size:12px;text-align:center}

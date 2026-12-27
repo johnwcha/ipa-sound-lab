@@ -33,6 +33,7 @@ async function finishEnglishRepeats() { await endSpeech(); await tick(800); awai
 
 beforeEach(() => {
   vi.useFakeTimers()
+  window.localStorage.clear()
   spoken = []
   cancel.mockClear()
   vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
@@ -75,6 +76,39 @@ describe('Auto Review', () => {
     expect(screen.getByText('本轮完成')).toBeTruthy()
     expect(spoken).toHaveLength(8)
     expect(spoken.slice(5).map(s=>[s.text,s.lang,s.rate])).toEqual(Array.from({length:3},()=>['february','en-US',0.7]))
+  })
+  it('adjusts English speed in setup and playback without interrupting speech, and remembers the setting', async () => {
+    const view = fixture()
+    const slider = () => screen.getByRole('slider', { name: '英语朗读速度' }) as HTMLInputElement
+    expect(slider().value).toBe('0.7')
+    expect(slider().min).toBe('0.5'); expect(slider().max).toBe('1.5'); expect(slider().step).toBe('0.1')
+    fireEvent.change(slider(), { target: { value: '0.5' } })
+    expect(screen.getByText('0.5×', { exact: true })).toBeTruthy()
+    start(); expect(spoken[0].rate).toBe(0.95)
+    await endSpeech(); await tick(5000); expect(spoken[1].rate).toBe(0.5)
+    const before = cancel.mock.calls.length
+    fireEvent.change(slider(), { target: { value: '1.2' } })
+    expect(cancel.mock.calls.length).toBe(before)
+    expect(spoken[1].rate).toBe(0.5)
+    expect(spoken[1].onend).not.toBeNull()
+    await endSpeech(); await tick(800)
+    expect(spoken[2].rate).toBe(1.2)
+    await endSpeech(); await tick(800); expect(spoken[3].rate).toBe(1.2)
+    await endSpeech(); await tick(2000); expect(spoken[4].rate).toBe(0.95)
+    await endSpeech(); await tick(5000); expect(spoken[5].rate).toBe(1.2)
+    click('停止'); expect(slider().value).toBe('1.2')
+    view.unmount(); fixture(); expect(slider().value).toBe('1.2')
+  })
+  it('handles missing or malformed saved rate and constrains it to the slider range', () => {
+    const key = 'cijian-auto-review-english-rate'
+    window.localStorage.setItem(key, 'not a number')
+    const view = fixture()
+    const slider = () => screen.getByRole('slider', { name: '英语朗读速度' }) as HTMLInputElement
+    expect(slider().value).toBe('0.7')
+    view.unmount(); window.localStorage.setItem(key, '4')
+    const view2 = fixture(); expect(slider().value).toBe('1.5')
+    view2.unmount(); window.localStorage.setItem(key, '0.01')
+    fixture(); expect(slider().value).toBe('0.5')
   })
   it('pauses the recall countdown, resumes remaining time, and cancels on stop', async () => {
     fixture(); start(); await endSpeech(); await tick(2000)

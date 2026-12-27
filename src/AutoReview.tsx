@@ -10,7 +10,29 @@ type Settings = { recall: number; gap: number; shuffle: boolean; loop: boolean }
 type Session = { cards: VocabEntry[]; settings: Settings; index: number; phase: Phase; remaining: number; deadline: number; englishRepeat: number }
 type Option = { value: string; label: string; count: number }
 
-const ENGLISH_RATE = 0.7
+const DEFAULT_ENGLISH_RATE = 0.7
+const MIN_ENGLISH_RATE = 0.5
+const MAX_ENGLISH_RATE = 1.5
+const ENGLISH_RATE_KEY = 'cijian-auto-review-english-rate'
+const CHINESE_RATE = 0.95
+function normalizeEnglishRate(value: number) {
+  return Number.isFinite(value) ? Math.round(Math.min(MAX_ENGLISH_RATE, Math.max(MIN_ENGLISH_RATE, value)) * 10) / 10 : DEFAULT_ENGLISH_RATE
+}
+function loadEnglishRate() {
+  try {
+    const stored = window.localStorage.getItem(ENGLISH_RATE_KEY)
+    return stored !== null && stored.trim() !== '' ? normalizeEnglishRate(Number(stored)) : DEFAULT_ENGLISH_RATE
+  } catch { return DEFAULT_ENGLISH_RATE }
+}
+
+function EnglishRateSlider({ rate, onChange, active = false }: { rate: number; onChange: (value: number) => void; active?: boolean }) {
+  return <div className={active ? "auto-speed auto-speed-active" : "auto-setting auto-speed"}>
+    <div className="auto-label"><label htmlFor="auto-english-rate">英语朗读速度</label><output htmlFor="auto-english-rate">{rate.toFixed(1)}×</output></div>
+    <input id="auto-english-rate" type="range" min={MIN_ENGLISH_RATE} max={MAX_ENGLISH_RATE} step={0.1} value={rate} aria-valuetext={rate.toFixed(1) + ' 倍速'} onChange={event => onChange(Number(event.target.value))} />
+    <div className="auto-speed-scale" aria-hidden="true"><span>0.5× 慢</span><span>1.0× 正常</span><span>1.5× 快</span></div>
+    {active && <p className="auto-speed-hint">调整后从下一次英文朗读生效。</p>}
+  </div>
+}
 const ENGLISH_REPETITIONS = 3
 const ENGLISH_REPEAT_GAP_MS = 800
 
@@ -32,7 +54,7 @@ function shuffleCards(cards: VocabEntry[]) {
   return shuffled
 }
 
-function speakReview(text: string, lang: 'zh-CN' | 'en-US', signal: AbortSignal): Promise<void> {
+function speakReview(text: string, lang: 'zh-CN' | 'en-US', rate: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(cancelled()); return }
     if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
@@ -41,7 +63,7 @@ function speakReview(text: string, lang: 'zh-CN' | 'en-US', signal: AbortSignal)
     const synth = window.speechSynthesis
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.lang = lang
-    utterance.rate = lang === 'en-US' ? ENGLISH_RATE : 0.95
+    utterance.rate = rate
     // Match the requested dialect when the device exposes its voices.
     const voices = synth.getVoices().filter(voice => voice.lang.replace('_', '-').toLowerCase() === lang.toLowerCase())
     const voice = voices.find(voice => voice.localService) ?? voices[0]
@@ -74,6 +96,14 @@ export function AutoReview({ available, deck, decks, onDeckChange, onActivity }:
 }) {
   const [settings, setSettings] = useState<Settings>(defaults)
   const [custom, setCustom] = useState(false)
+  const [englishRate, setEnglishRate] = useState(loadEnglishRate)
+  const englishRateRef = useRef(englishRate)
+  function changeEnglishRate(value: number) {
+    const rate = normalizeEnglishRate(value)
+    englishRateRef.current = rate
+    setEnglishRate(rate)
+    try { window.localStorage.setItem(ENGLISH_RATE_KEY, String(rate)) } catch { /* Storage may be unavailable. */ }
+  }
   const [status, setStatus] = useState<Status>(initialStatus)
   const sessionRef = useRef<Session | null>(null)
   const controller = useRef<AbortController | null>(null)
@@ -131,7 +161,7 @@ export function AutoReview({ available, deck, decks, onDeckChange, onActivity }:
         update('playing')
         if (session.phase === 'chinese') {
           onActivity(card.term)
-          await speakReview(reviewMeaning(card), 'zh-CN', signal)
+          await speakReview(reviewMeaning(card), 'zh-CN', CHINESE_RATE, signal)
           if (signal.aborted) return
           session.phase = 'recall'
           session.remaining = session.settings.recall * 1000
@@ -141,7 +171,7 @@ export function AutoReview({ available, deck, decks, onDeckChange, onActivity }:
           session.phase = 'english'
           session.remaining = 0
         } else if (session.phase === 'english') {
-          await speakReview(card.term, 'en-US', signal)
+          await speakReview(card.term, 'en-US', englishRateRef.current, signal)
           if (signal.aborted) return
           if (session.englishRepeat < ENGLISH_REPETITIONS) {
             session.phase = 'english-repeat-gap'
@@ -237,7 +267,7 @@ export function AutoReview({ available, deck, decks, onDeckChange, onActivity }:
 
   if (status.mode === 'setup') return <div className="auto-review">
     <div className="auto-setup">
-      <h3>自动朗读设置</h3><p className="auto-subtitle">普通话 → 美式英语（慢速朗读 3 次）</p>
+      <h3>自动朗读设置</h3><p className="auto-subtitle">普通话 → 美式英语（朗读 3 次）</p>
       <div className="auto-setting auto-setting-inline"><label htmlFor="auto-deck">复习词组</label><select id="auto-deck" value={deck} onChange={event => onDeckChange(event.target.value)}>{decks.map(item => <option key={item.value} value={item.value}>{item.label} · {item.count} 张</option>)}</select></div>
       <div className="auto-setting"><div className="auto-label"><span id="auto-recall-label">回答等待时间</span><small>秒</small></div>
         <div className="auto-options auto-times" role="group" aria-labelledby="auto-recall-label">
@@ -246,6 +276,7 @@ export function AutoReview({ available, deck, decks, onDeckChange, onActivity }:
         </div>
         {custom && <label className="auto-custom">等待秒数（1–60）<input type="number" min={1} max={60} value={settings.recall} onChange={e => setSettings(s => ({ ...s, recall: Number(e.target.value) }))} /></label>}
       </div>
+      <EnglishRateSlider rate={englishRate} onChange={changeEnglishRate} />
       <div className="auto-setting auto-setting-inline"><label htmlFor="auto-gap">卡片间隔</label><select id="auto-gap" value={settings.gap} onChange={event => setSettings(s => ({ ...s, gap: Number(event.target.value) }))}>{[0, 1, 2, 3, 5].map(n => <option key={n} value={n}>{n} 秒</option>)}</select></div>
       <div className="auto-setting"><div className="auto-label" id="auto-order-label">播放顺序</div><div className="auto-options" role="group" aria-labelledby="auto-order-label"><button type="button" aria-pressed={!settings.shuffle} className={!settings.shuffle ? 'selected' : ''} onClick={() => setSettings(s => ({ ...s, shuffle: false }))}>顺序播放</button><button type="button" aria-pressed={settings.shuffle} className={settings.shuffle ? 'selected' : ''} onClick={() => setSettings(s => ({ ...s, shuffle: true }))}>随机播放</button></div></div>
       <div className="auto-setting"><div className="auto-label" id="auto-repeat-label">重复方式</div><div className="auto-options" role="group" aria-labelledby="auto-repeat-label"><button type="button" aria-pressed={!settings.loop} className={!settings.loop ? 'selected' : ''} onClick={() => setSettings(s => ({ ...s, loop: false }))}>单轮复习</button><button type="button" aria-pressed={settings.loop} className={settings.loop ? 'selected' : ''} onClick={() => setSettings(s => ({ ...s, loop: true }))}>循环播放</button></div></div>
@@ -266,7 +297,7 @@ export function AutoReview({ available, deck, decks, onDeckChange, onActivity }:
     <div className="auto-card">
       <div className="auto-badge" role="status">{stageLabel}</div><span className="auto-meaning-label">中文释义</span>
       <strong className="auto-chinese">{reviewMeaning(current)}</strong>
-      {visibleAnswer ? <div className="auto-answer"><strong lang="en-US">{current.term}</strong>{current.us.ipa && <span className="auto-ipa">{current.us.ipa}</span>}<span className="auto-badge">🔊 美式朗读 {status.englishRepeat} / {ENGLISH_REPETITIONS}</span><p>{status.phase === 'gap' ? `${status.remaining} 秒后进入下一张` : status.phase === 'english-repeat-gap' ? '短暂停顿后再次朗读' : status.englishRepeat < ENGLISH_REPETITIONS ? '慢速朗读，跟着练习发音' : `朗读结束后 ${reviewSettings.gap} 秒进入下一张`}</p></div>
+      {visibleAnswer ? <div className="auto-answer"><strong lang="en-US">{current.term}</strong>{current.us.ipa && <span className="auto-ipa">{current.us.ipa}</span>}<span className="auto-badge">🔊 美式朗读 {status.englishRepeat} / {ENGLISH_REPETITIONS}</span><p>{status.phase === 'gap' ? `${status.remaining} 秒后进入下一张` : status.phase === 'english-repeat-gap' ? '短暂停顿后再次朗读' : status.englishRepeat < ENGLISH_REPETITIONS ? '跟着练习发音' : `朗读结束后 ${reviewSettings.gap} 秒进入下一张`}</p></div>
         : status.phase === 'recall' ? <><div className="auto-countdown" style={{ background: `conic-gradient(var(--green) ${recallFraction * 360}deg, #e2e7dd 0deg)` }} aria-label={`剩余 ${status.remaining} 秒`}><div><strong>{status.remaining}</strong><small>秒</small></div></div><p className="auto-prompt">请想一想英文答案…</p></> : <p className="auto-prompt">{status.mode === 'error' ? '中文朗读未完成，请重试。' : status.mode === 'paused' ? '继续后重新朗读中文。' : '🔊 正在朗读中文…'}</p>}
     </div>
     {status.message && <p className="auto-notice" role="status">{status.message}</p>}
@@ -277,6 +308,7 @@ export function AutoReview({ available, deck, decks, onDeckChange, onActivity }:
       <button type="button" aria-label="下一张" disabled={status.index === total - 1} onClick={() => goTo(status.index + 1)}><b aria-hidden="true">›</b><span>下一张</span></button>
       <button type="button" aria-label="停止" onClick={stop}><b aria-hidden="true">■</b><span>停止</span></button>
     </div>
+    <EnglishRateSlider rate={englishRate} onChange={changeEnglishRate} active />
     <p className="auto-note">普通话 → {reviewSettings.recall} 秒等待 → 美式英语 × 3</p>
   </div>
 }
